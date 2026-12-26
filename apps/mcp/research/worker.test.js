@@ -2556,6 +2556,7 @@ test("cve_record returns the canonical CNA record, caps references and drops n/a
         ],
         affectedTotal: 1,
         affectedTruncated: false,
+        affectedByOthers: [],
         referencesTotal: 3,
         referencesTruncated: false,
         references: [
@@ -2729,4 +2730,66 @@ test("cve_record keeps packageName-only affected entries like CVE-2024-3094 xz",
             versions: [],
         },
     ]);
+});
+
+test("cve_record lists affected products from other publishers like CVE-2023-44487", async (t) => {
+    const siemens = Array.from({ length: 12 }, (_, i) => ({
+        vendor: "Siemens",
+        product: `Product ${i}`,
+        defaultStatus: "unknown",
+        versions: [{ version: "0", lessThan: "V3.0", status: "affected" }],
+    }));
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            cveMetadata: { state: "PUBLISHED", cveId: "CVE-2023-44487" },
+            containers: {
+                cna: {
+                    affected: [
+                        {
+                            vendor: "n/a",
+                            product: "n/a",
+                            versions: [{ version: "n/a", status: "affected" }],
+                        },
+                    ],
+                },
+                adp: [
+                    {
+                        providerMetadata: { shortName: "CISA-ADP" },
+                        affected: [
+                            {
+                                vendor: "ietf",
+                                product: "http",
+                                defaultStatus: "unknown",
+                                versions: [
+                                    { version: "2.0", status: "affected" },
+                                ],
+                            },
+                        ],
+                    },
+                    { providerMetadata: { shortName: "CVE" } },
+                    {
+                        providerMetadata: { shortName: "siemens-SADP" },
+                        affected: siemens,
+                    },
+                ],
+            },
+        }),
+    );
+    const c = await client(t);
+    const record = value(
+        await call(c, "cve_record", { cve: "CVE-2023-44487" }),
+    );
+    assert.equal(record.affectedTotal, 0);
+    const [cisa, other] = record.affectedByOthers;
+    assert.equal(record.affectedByOthers.length, 2);
+    assert.equal(cisa.publisher, "CISA-ADP");
+    assert.equal(cisa.total, 1);
+    assert.equal(cisa.truncated, false);
+    assert.equal(cisa.items[0].product, "http");
+    assert.equal(cisa.items[0].versions[0].version, "2.0");
+    assert.equal(cisa.items[0].versions[0].status, "affected");
+    assert.equal(other.publisher, "siemens-SADP");
+    assert.equal(other.total, 12);
+    assert.equal(other.truncated, true);
+    assert.equal(other.items.length, 10);
 });

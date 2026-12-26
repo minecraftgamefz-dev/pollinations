@@ -122,7 +122,7 @@ function affectedList(affected) {
 export const cveTools = [
     [
         "cve_record",
-        "Look up the canonical CVE record for one CVE ID from the CVE Program (CVE.org): title, description, affected vendor/product/package and version ranges, CWE types, references and publication dates, plus the CNA's CVSS score when the CNA published one. No key needed.",
+        "Look up the canonical CVE record for one CVE ID from the CVE Program (CVE.org): title, description, affected vendor/product/package and version ranges, CWE types, references and publication dates, plus the CNA's CVSS score when the CNA published one. affectedByOthers lists products added by other publishers such as CISA or Siemens; CWE types, references and CVSS come from the CNA only. No key needed.",
         {
             cve: z.string().trim().min(1).max(30),
         },
@@ -148,6 +148,15 @@ export const cveTools = [
             const descriptionTruncated =
                 description !== null && description.length > 2000;
             const affected = affectedList(cna.affected);
+            // Other publishers (ADP containers) can add products the CNA lacks:
+            // CVE-2023-44487's CNA names none, CISA and Siemens name eight.
+            const adp = data.containers.adp;
+            const affectedByOthers = (Array.isArray(adp) ? adp : [])
+                .map((entry) => ({
+                    publisher: entry?.providerMetadata?.shortName ?? null,
+                    ...affectedList(entry?.affected),
+                }))
+                .filter((entry) => entry.total > 0);
             const references = (
                 Array.isArray(cna.references) ? cna.references : []
             ).filter((r) => typeof r?.url === "string" && r.url.trim());
@@ -168,6 +177,7 @@ export const cveTools = [
                 affected: affected.items,
                 affectedTotal: affected.total,
                 affectedTruncated: affected.truncated,
+                affectedByOthers,
                 referencesTotal: references.length,
                 referencesTruncated: references.length > 20,
                 references: references.slice(0, 20).map((r) => ({
